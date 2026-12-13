@@ -147,7 +147,7 @@ jobs:
         if: ${{ !inputs.verify_only }}
         uses: actions/setup-go@v6
         with:
-          go-version: '1.27.0'
+          go-version: '1.27.4'
           cache: false
       - name: Build the locked network core and helpers
         if: ${{ !inputs.verify_only }}
@@ -159,7 +159,7 @@ jobs:
           $env:GOOS = 'windows'
           $env:GOARCH = 'amd64'
           Push-Location "$env:CLIENT_ROOT\cores\macos\core"
-          go build -mod=readonly '-modfile=.rawline/go.mod' -trimpath '-ldflags=-w -s -X github.com/sagernet/sing-box/constant.Version=1.15.0-alpha.13-throne.823b0a3f5374 -X RawlineCore/internal/parentcheck.GUIExecutable=Gothex -X internal/godebug.defaultGODEBUG=multipathtcp=0 -checklinkname=0' '-tags=with_clash_api,with_quic,with_wireguard,with_utls,with_dhcp,with_tailscale,with_openvpn,with_openconnect,badlinkname,tfogo_checklinkname0,with_purego,with_naive_outbound' -o "$out\RawlineCore.exe" .
+          go build -mod=readonly '-modfile=.rawline/go.mod' -trimpath '-ldflags=-w -s -X github.com/sagernet/sing-box/constant.Version=1.15.0-alpha.18-throne.5badd6b17728 -X RawlineCore/internal/parentcheck.GUIExecutable=Gothex -X internal/godebug.defaultGODEBUG=multipathtcp=0 -checklinkname=0' '-tags=with_gvisor,with_clash_api,with_quic,with_wireguard,with_utls,with_dhcp,with_tailscale,with_openvpn,with_openconnect,badlinkname,tfogo_checklinkname0,with_purego,with_naive_outbound' -o "$out\RawlineCore.exe" .
           if ($LASTEXITCODE -ne 0) { throw 'Windows core compilation failed' }
           $cronet = 'github.com/sagernet/cronet-go/lib/windows_amd64'
           go mod download '-modfile=.rawline/go.mod' $cronet
@@ -173,22 +173,18 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Failed to build $($helper[1])" }
             Pop-Location
           }
-      - name: Build MRTT native client
-        if: ${{ !inputs.verify_only }}
-        shell: bash
-        working-directory: ${{ env.CLIENT_ROOT }}/Rawline
-        env:
-          ARCH: x64
-        run: bash script/build_mrtt.sh
       - name: Stage the portable package and smoke-test it
         if: ${{ !inputs.verify_only }}
         run: |
           $out = "$pwd\package\gothex"
           $src = "$env:CLIENT_ROOT\Rawline"
           Copy-Item build\Gothex.exe $out
-          foreach ($name in @('mrtt-transport.exe', 'MRTT-LICENSE', 'MRTT-SOURCE', 'mrtt-source.tar.gz')) {
-            Copy-Item "$src\csqtt-artifact\$name" $out
-          }
+          $helpers = 'Rawline-1.2.4-windows64.zip'
+          curl.exe --fail --location --retry 3 "https://github.com/ttrroyy/Rawline/releases/download/rawline-1.2.4/$helpers" -o $helpers
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $helpers -Algorithm SHA256).Hash -ne 'aac26c629ef722dab1a0d2039882542ef9073bffd0f3603d60848186c1d7ed04') { throw 'Transport bundle digest mismatch' }
+          Expand-Archive -LiteralPath $helpers -DestinationPath transports
+          Get-ChildItem 'transports\Rawline' -File | Where-Object { $_.Name -notin @('Rawline.exe','RawlineCore.exe','RawlineUpdater.exe','qwdtt.exe','sstp-client.exe','libcronet.dll','LICENSE','FONTS-LICENSE.txt') } | Copy-Item -Destination $out
+          if (!(Test-Path "$out\mrtt-transport.exe")) { throw 'Missing native helpers' }
           $dependencies = dumpbin /dependents "$out\Gothex.exe"
           if ($LASTEXITCODE -ne 0) { throw 'Could not inspect Windows dependencies' }
           if ($dependencies -match 'Qt6Core\.dll') {
